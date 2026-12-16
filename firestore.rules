@@ -1,0 +1,114 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function hasProfile() {
+      return request.auth != null
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+    function role() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
+    }
+    function isOwner()  { return hasProfile() && role() == 'owner'; }
+    function isWorker() { return hasProfile() && role() == 'worker'; }
+    function isStaff()  { return isOwner() || isWorker(); }
+    function changed()  { return request.resource.data.diff(resource.data).affectedKeys(); }
+
+    // Люди. Первый хозяин назначается вручную в консоли Firebase (см. инструкцию).
+    match /users/{userId} {
+      allow get: if request.auth != null && (request.auth.uid == userId || isOwner());
+      allow list: if isOwner();
+      allow create: if request.auth != null && request.auth.uid == userId
+        && request.resource.data.keys().hasOnly(['name', 'role'])
+        && request.resource.data.role == 'pending'
+        && request.resource.data.name is string
+        && request.resource.data.name.size() <= 80;
+      allow update: if isOwner() && request.auth.uid != userId
+        && changed().hasOnly(['role', 'phone'])
+        && request.resource.data.role in ['owner', 'worker', 'pending']
+        && (!('phone' in request.resource.data) || (request.resource.data.phone is string && request.resource.data.phone.size() <= 30));
+    }
+
+    match /clients/{id} {
+      allow read: if isStaff();
+      allow create, update: if isStaff()
+        && request.resource.data.keys().hasOnly(['name', 'phone', 'address', 'contract', 'createdAt', 'createdBy']);
+      allow delete: if isOwner();
+    }
+
+    match /trucks/{id} {
+      allow read: if isStaff();
+      allow create, update, delete: if isOwner();
+    }
+
+    // Закупка, налоги и прибыль по фуре — только хозяин
+    match /truckCosts/{id} {
+      allow read, write: if isOwner();
+    }
+
+    // Зарплата работников по месяцам — только хозяин
+    match /salaryPeriods/{id} {
+      allow read, write: if isOwner();
+    }
+
+    // QR банка для оплаты: видят все сотрудники, меняет хозяин
+    match /settings/{id} {
+      allow read: if isStaff();
+      allow write: if isOwner() && request.resource.data.data is string && request.resource.data.data.size() < 950000;
+    }
+
+    // Оплаты поставщику (рубли) и налоги по фурам — только хозяин
+    match /truckPayments/{id} {
+      allow read, write: if isOwner();
+    }
+
+    match /sales/{id} {
+      allow read: if isStaff();
+      allow create: if isStaff() && request.resource.data.createdBy == request.auth.uid;
+      allow update, delete: if isOwner();
+    }
+
+    match /payments/{id} {
+      allow read: if isStaff();
+      allow create: if isStaff() && request.resource.data.createdBy == request.auth.uid;
+      allow delete: if isOwner();
+    }
+
+    // Все расходы (машина, зарплаты, жильё, еда, аренда) — только хозяин
+    match /expenses/{id} {
+      allow read, write: if isOwner();
+    }
+
+    // Заказы создаёт хозяин. Работник видит только свои и может лишь отметить выполненным.
+    match /orders/{id} {
+      allow read: if isOwner() || (isWorker() && resource.data.assignedTo == request.auth.uid);
+      allow create, delete: if isOwner();
+      allow update: if isOwner()
+        || (isWorker() && resource.data.assignedTo == request.auth.uid
+            && changed().hasOnly(['status', 'doneAt', 'doneNotified', 'hasInvoice'])
+            && (request.resource.data.status == resource.data.status || request.resource.data.status == 'done'));
+    }
+
+    // Фото накладных к заказам (сжатые, лежат прямо в базе)
+    match /orderPhotos/{id} {
+      allow read: if isOwner() || (isWorker() && resource.data.assignedTo == request.auth.uid);
+      allow create: if request.auth != null
+        && (isOwner() || (isWorker() && request.resource.data.assignedTo == request.auth.uid
+            && ((exists(/databases/$(database)/documents/orders/$(request.resource.data.orderId))
+                  && get(/databases/$(database)/documents/orders/$(request.resource.data.orderId)).data.assignedTo == request.auth.uid)
+              || (exists(/databases/$(database)/documents/sales/$(request.resource.data.orderId))
+                  && get(/databases/$(database)/documents/sales/$(request.resource.data.orderId)).data.createdBy == request.auth.uid))))
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.keys().hasOnly(['orderId', 'assignedTo', 'createdBy', 'createdAt', 'data', 'kind'])
+        && request.resource.data.data is string && request.resource.data.data.size() < 950000;
+      allow delete: if isOwner();
+    }
+
+    // Подписки телефонов на уведомления: каждый пишет и видит только свои
+    match /pushSubs/{id} {
+      allow read, delete: if request.auth != null && resource.data.uid == request.auth.uid;
+      allow create, update: if isStaff() && request.resource.data.uid == request.auth.uid
+        && request.resource.data.keys().hasOnly(['uid', 'sub', 'createdAt', 'ua']);
+    }
+  }
+}
