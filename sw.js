@@ -1,5 +1,5 @@
 // Azi&Co Угли — работа без интернета и уведомления.
-const CACHE = 'azi-v19';
+const CACHE = 'azi-v20';
 const SHELL = ['./', './index.html', './style.css', './app.js', './logic.js', './fb.js', './demo.js', './push.js', './push-config.js',
   './firebase-config.js', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png', './bg.jpg'];
 

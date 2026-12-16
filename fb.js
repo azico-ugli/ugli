@@ -76,7 +76,8 @@ export function createSale(i) {
     createdBy: uid(), createdAt: Date.now() });
   if (i.paid > 0) batch.set(doc(collection(db, 'payments')), { saleId: sRef.id, paidOn: i.soldOn, amount: i.paid,
     method: i.method, createdBy: uid(), createdAt: Date.now() });
-  return later(batch.commit());
+  later(batch.commit());
+  return Promise.resolve(sRef.id);
 }
 export const addPayment = (i) => later(addDoc(collection(db, 'payments'), { saleId: i.saleId, paidOn: i.paidOn,
   amount: i.amount, method: i.method, createdBy: uid(), createdAt: Date.now() }));

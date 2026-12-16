@@ -21,8 +21,10 @@ const find = (col, id) => state[col].find((r) => r.id === id);
 // операция выполняется целиком или не выполняется совсем
 async function run(fn) {
   const before = JSON.stringify(state);
-  try { fn(); } catch (e) { state = JSON.parse(before); throw e; }
+  let r;
+  try { r = fn(); } catch (e) { state = JSON.parse(before); throw e; }
   save();
+  return r;
 }
 
 export function onAuth(cb) { setTimeout(() => cb({ uid: UID, email: 'test@demo', name: 'Хозяин (тест)' }), 0); }
@@ -48,6 +50,7 @@ export const createSale = (i) => run(() => {
   state.sales.push({ id, clientId: i.clientId, truckId: i.truckId, soldOn: i.soldOn, boxes: i.boxes, price: i.price,
     total: Math.round(i.boxes * i.price * 100) / 100, boxNos: i.scanned || [], kind: i.kind || 'cash', invoiceNo: i.invoiceNo || '', orderId: i.orderId || '', hasInvoice: !!i.hasInvoice, createdBy: UID, createdAt: Date.now() });
   if (i.paid > 0) state.payments.push({ id: newId(), saleId: id, paidOn: i.soldOn, amount: i.paid, method: i.method, createdBy: UID, createdAt: Date.now() });
+  return id;
 });
 export const addPayment = (i) => run(() => {
   state.payments.push({ id: newId(), saleId: i.saleId, paidOn: i.paidOn, amount: i.amount, method: i.method, createdBy: UID, createdAt: Date.now() });

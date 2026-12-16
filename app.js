@@ -116,7 +116,7 @@ window.addEventListener('online', () => { S.online = true; render(); });
 window.addEventListener('offline', () => { S.online = false; render(); });
 
 // Версия программы: по ней видно, что на айпаде и телефоне стоит одно и то же
-const VERSION = 'v19';
+const VERSION = 'v20';
 // Обновление: стираем сохранённые копии файлов и загружаем свежие. Ваши записи при этом не трогаются.
 async function updateApp() {
   const waiting = Object.values(S.pending).some(Boolean);
@@ -286,6 +286,12 @@ function saleForm() {
     clientPicker('s'),
     chips([['cash', 'Наличные / в долг'], ['transfer', 'Перечисление (договор)']], kind, (k) => { S.draft.sKind = k; }),
     btn(scanned.length ? 'Сканировать ещё' : 'Сканировать коробки', openScanner, 'light'),
+    h('div', { style: 'display:flex;flex-direction:column;gap:8px' }, h('b', {}, 'Накладная'),
+      btn(S.draft.sPhotos?.length ? 'Сфотографировать ещё страницу' : 'Сфотографировать накладную', async () => { S.photoTarget = { draft: true }; pickerCam.click(); }),
+      btn('Выбрать из галереи', async () => { S.photoTarget = { draft: true }; picker.click(); }, 'light'),
+      S.draft.sPhotos?.length > 0 && h('div', { class: 'thumbs' }, S.draft.sPhotos.map((src, i) => h('div', {}, h('img', { src, onclick: () => openViewer(src) }),
+        btn('Убрать', async () => { S.draft.sPhotos.splice(i, 1); render(true); }, 'light')))),
+      !S.draft.sPhotos?.length && h('span', { class: 'gray' }, 'Сфотографируйте накладную после сканирования коробок. Фото сохранится вместе с продажей.')),
     field('Дата', 'sDate', { def: today() }),
     scanned.length
       ? h('div', {}, row('Фура', d.trucks.find((t) => t.id === S.draft.sTruck)?.name || ''), row('Отсканировано коробок', String(scanned.length)),
@@ -307,9 +313,11 @@ function saleForm() {
       const paid = kind === 'transfer' ? 0 : pay === 'full' ? total : pay === 'part' ? num(v('sPart')) : 0;
       if (kind === 'cash' && pay === 'part' && !paid) throw new Error('Введите, сколько оплатили');
       const ord = S.d.orders.find((x) => x.id === S.draft.sOrder);
-      const input = { orderId: ord ? ord.id : '', hasInvoice: !!ord?.hasInvoice, clientId: S.draft.sClient, truckId, soldOn: toIso(v('sDate', today())), boxes, price, paid, method: kind === 'transfer' ? 'transfer' : v('sMethod', 'cash'), scanned, kind, invoiceNo: kind === 'transfer' ? v('sInv').trim() : '' };
+      const photos = S.draft.sPhotos || [];
+      const input = { orderId: ord ? ord.id : '', hasInvoice: !!ord?.hasInvoice || photos.length > 0, clientId: S.draft.sClient, truckId, soldOn: toIso(v('sDate', today())), boxes, price, paid, method: kind === 'transfer' ? 'transfer' : v('sMethod', 'cash'), scanned, kind, invoiceNo: kind === 'transfer' ? v('sInv').trim() : '' };
       planSale(S.d.trucks.find((t) => t.id === truckId), input);
-      await B.createSale(input);
+      const saleId = await B.createSale(input);
+      for (const data of photos) await B.add('orderPhotos', { orderId: saleId, assignedTo: S.user.uid, data, kind: 'invoice' });
       if (S.draft.sOrder) await B.update('orders', S.draft.sOrder, { status: 'done', doneAt: Date.now(), doneNotified: false });
       clearDraft('s'); S.ui.adding = null; toast('Продажа сохранена'); render(true);
     }),
@@ -452,6 +460,7 @@ async function onInvoiceFile(e) {
   try {
     toast('Сжимаю фото…');
     const data = await shrink(file);
+    if (o.draft) { (S.draft.sPhotos = S.draft.sPhotos || []).push(data); toast('Накладная добавлена. Можно сфотографировать следующую страницу'); render(true); return; }
     await B.add('orderPhotos', { orderId: o.id, assignedTo: o.assignedTo, data, kind: 'invoice' });
     if (!o.hasInvoice) {
       if (o.saleId) { if (isOwner()) await B.update('sales', o.saleId, { hasInvoice: true }); }
