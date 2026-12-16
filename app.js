@@ -116,7 +116,7 @@ window.addEventListener('online', () => { S.online = true; render(); });
 window.addEventListener('offline', () => { S.online = false; render(); });
 
 // Версия программы: по ней видно, что на айпаде и телефоне стоит одно и то же
-const VERSION = 'v17';
+const VERSION = 'v19';
 // Обновление: стираем сохранённые копии файлов и загружаем свежие. Ваши записи при этом не трогаются.
 async function updateApp() {
   const waiting = Object.values(S.pending).some(Boolean);
@@ -160,13 +160,13 @@ const ICONS = {
   home: '<path d="M3 11l9-8 9 8M5 10v10h14V10"/>', sales: '<circle cx="9" cy="20" r="1.5"/><circle cx="18" cy="20" r="1.5"/><path d="M2 3h3l3 12h11l2-8H6"/>',
   clients: '<circle cx="9" cy="8" r="3.5"/><path d="M2 20c0-4 3-6 7-6s7 2 7 6M17 4.5a3.5 3.5 0 010 7M19 14c2 .7 3 2.500 3 6"/>',
   trucks: '<path d="M2 6h12v10H2zM14 9h5l3 3v4h-8"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="18" r="2"/>',
-  expenses: '<rect x="2" y="6" width="20" height="14" rx="3"/><path d="M2 10h20M16 15h3"/>', orders: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4h6v3H9zM9 12h6M9 16h4"/>', staff: '<circle cx="8" cy="12" r="4"/><path d="M12 12h9M18 12v4M15 12v3"/>',
+  expenses: '<rect x="2" y="6" width="20" height="14" rx="3"/><path d="M2 10h20M16 15h3"/>', orders: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4h6v3H9zM9 12h6M9 16h4"/>', mysalary: '<rect x="2" y="6" width="20" height="14" rx="3"/><path d="M2 10h20M16 15h3"/>', staff: '<circle cx="8" cy="12" r="4"/><path d="M12 12h9M18 12v4M15 12v3"/>',
 };
 function shell() {
   const tabs = isOwner()
     ? [['home', 'Главная', viewHome], ['orders', 'Заказы', viewOrders], ['sales', 'Продажи', viewSales], ['transfers', 'Безнал', viewTransfers], ['clients', 'Клиенты', viewClients],
       ['trucks', 'Закуп', viewTrucks], ['expenses', 'Расходы', viewExpenses], ['staff', 'Люди', viewStaff]]
-    : [['orders', 'Заказы', viewOrders], ['sales', 'Продажи', viewSales], ['clients', 'Клиенты', viewClients]];
+    : [['orders', 'Заказы', viewOrders], ['sales', 'Продажи', viewSales], ['clients', 'Клиенты', viewClients], ['mysalary', 'Зарплата', viewMySalary]];
   const newOrders = S.d.orders.filter((o) => o.status === 'new').length;
   const view = (tabs.find((t) => t[0] === S.tab) || tabs[0])[2];
   const issues = S.d.issues;
@@ -446,7 +446,7 @@ async function shrink(file) {
     throw new Error('Фото слишком большое, сделайте снимок ближе или проще');
   } finally { URL.revokeObjectURL(url); }
 }
-const picker = h('input', { type: 'file', accept: 'image/*', style: 'display:none', id: 'filepick', onchange: async (e) => {
+async function onInvoiceFile(e) {
   const file = e.target.files[0], o = S.photoTarget; e.target.value = '';
   if (!file || !o) return;
   try {
@@ -456,11 +456,15 @@ const picker = h('input', { type: 'file', accept: 'image/*', style: 'display:non
     if (!o.hasInvoice) {
       if (o.saleId) { if (isOwner()) await B.update('sales', o.saleId, { hasInvoice: true }); }
       else await B.update('orders', o.id, { hasInvoice: true });
+      o.hasInvoice = true;
     }
-    toast('Накладная прикреплена');
+    toast('Накладная прикреплена. Можно сфотографировать следующую страницу');
   } catch (err) { toast(err.message || String(err), true); }
-} });
-document.body.append(picker);
+}
+// камера открывается сразу (capture), галерея — отдельной кнопкой
+const picker = h('input', { type: 'file', accept: 'image/*', style: 'display:none', id: 'filepick', onchange: onInvoiceFile });
+const pickerCam = h('input', { type: 'file', accept: 'image/*', capture: 'environment', style: 'display:none', id: 'filecam', onchange: onInvoiceFile });
+document.body.append(picker, pickerCam);
 function openViewer(src) {
   const v = h('div', { id: 'viewer', onclick: () => v.remove() }, h('img', { src }));
   document.body.append(v);
@@ -484,7 +488,8 @@ function togglePhotos(o) {
 function photosPanel(o) {
   const rows = S.photoRows;
   return h('div', { style: 'display:flex;flex-direction:column;gap:8px' },
-    btn('Сфотографировать или выбрать накладную', async () => { S.photoTarget = o; picker.click(); }),
+    btn('Сфотографировать накладную', async () => { S.photoTarget = o; pickerCam.click(); }),
+    btn('Выбрать из галереи', async () => { S.photoTarget = o; picker.click(); }, 'light'),
     rows === null ? h('span', { class: 'gray' }, 'Загрузка…') : rows.length === 0 ? h('span', { class: 'gray' }, 'Накладных пока нет.')
       : h('div', { class: 'thumbs' }, rows.map((p) => h('div', {}, h('img', { src: p.data, onclick: () => openViewer(p.data) }),
         isOwner() && btn('Удалить', async () => { if (asked('Удалить это фото?')) await B.remove('orderPhotos', p.id); }, 'light')))));
@@ -718,6 +723,17 @@ function viewTrucks() {
 
 // ---------- Расходы ----------
 // ---------- Зарплата работника по месяцам ----------
+function viewMySalary() {
+  const me = S.user.uid, periods = S.d.salaryPeriods.filter((p) => p.workerId === me);
+  const open = periods.find((p) => !p.closed), closed = periods.filter((p) => p.closed).reverse();
+  const hist = (p) => p.pays.length ? [...p.pays].sort((a, b) => (b.spentOn || '').localeCompare(a.spentOn || '')).map((e) => row(showDate(e.spentOn) + (e.note ? ' · ' + e.note : ''), money(e.amount))) : [h('span', { class: 'gray' }, 'Выдач пока не было.')];
+  return h('div', { style: 'display:flex;flex-direction:column;gap:12px' }, h('h1', {}, 'Моя зарплата'),
+    open ? card(h('b', {}, monthName(open.month)), row('Зарплата', money(open.amount)), row('Взято', money(open.paid)), row('Осталось получить', money(open.left), 'green'),
+      h('b', { style: 'margin-top:6px' }, 'Что я брал'), ...hist(open))
+      : card(h('span', { class: 'gray' }, 'Зарплата за текущий месяц ещё не открыта хозяином.')),
+    closed.map((p) => card(h('div', { class: 'row' }, h('b', {}, monthName(p.month)), h('span', { class: 'green' }, `✓ ${money(p.amount)}`)), ...hist(p))),
+    h('span', { class: 'gray' }, 'Раздел только для просмотра. Изменить может хозяин.'));
+}
 function salaryPanel(wsel) {
   const d = S.d, w = d.users.find((u) => u.id === wsel);
   if (!w) return card(h('span', { class: 'gray' }, 'Сначала выберите работника.'));
@@ -829,7 +845,7 @@ function viewStaff() {
 }
 
 function goTab(t) {
-  const ok = isOwner() ? ['home', 'orders', 'sales', 'transfers', 'clients', 'trucks', 'expenses', 'staff'] : ['orders', 'sales', 'clients'];
+  const ok = isOwner() ? ['home', 'orders', 'sales', 'transfers', 'clients', 'trucks', 'expenses', 'staff'] : ['orders', 'sales', 'clients', 'mysalary'];
   if (S.role && ok.includes(t)) { S.tab = t; render(true); }
 }
 // ---------- подключение данных ----------
@@ -870,6 +886,11 @@ function startData() {
   if (isOwner() && navigator.onLine && rateOld()) refreshRate(false);
   for (const col of cols) unsubs.push(B.subscribe(col, (rows, p) => { S.dataError = ''; onData(col, rows, p); },
     { where: col === 'orders' && !isOwner() ? ['assignedTo', S.user.uid] : null, onError: err }));
+  if (!isOwner()) {   // работник видит только свою зарплату (только чтение)
+    const me = S.user.uid;
+    unsubs.push(B.subscribe('salaryPeriods', (rows, p) => { S.dataError = ''; onData('salaryPeriods', rows, p); }, { wheres: [['workerId', me]], onError: err }));
+    unsubs.push(B.subscribe('expenses', (rows, p) => { S.dataError = ''; onData('expenses', rows, p); }, { wheres: [['workerId', me], ['category', 'salary']], onError: err }));
+  }
 }
 function start(user) {
   userUnsub && userUnsub(); stop(); S.me = undefined; S.role = null;

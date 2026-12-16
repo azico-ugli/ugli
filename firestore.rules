@@ -48,7 +48,8 @@ service cloud.firestore {
 
     // Зарплата работников по месяцам — только хозяин
     match /salaryPeriods/{id} {
-      allow read, write: if isOwner();
+      allow read: if isOwner() || (isWorker() && resource.data.workerId == request.auth.uid);
+      allow write: if isOwner();
     }
 
     // QR банка для оплаты: видят все сотрудники, меняет хозяин
@@ -76,7 +77,8 @@ service cloud.firestore {
 
     // Все расходы (машина, зарплаты, жильё, еда, аренда) — только хозяин
     match /expenses/{id} {
-      allow read, write: if isOwner();
+      allow read: if isOwner() || (isWorker() && resource.data.workerId == request.auth.uid && resource.data.category == 'salary');
+      allow write: if isOwner();
     }
 
     // Заказы создаёт хозяин. Работник видит только свои и может лишь отметить выполненным.
